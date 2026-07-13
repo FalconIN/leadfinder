@@ -23,5 +23,8 @@
     "eslint-config-next": "16.2.10",
     "tailwindcss": "^4",
     "typescript": "^5"
+  },
+  "optionalDependencies": {
+    "leadfinder": "github:FalconIN/leadfinder#6b27d0f50450a303e1b69b086a97b0f6e8a79d12"
   }
 }
