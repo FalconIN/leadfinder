@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "LeadFinder — Google Maps Website Scanner",
+  title: "LeadFinder — Local Business Website Scanner",
   description:
     "Find local businesses with no website (or a weak one) and get AI-written pitches to sell them a new site.",
 };

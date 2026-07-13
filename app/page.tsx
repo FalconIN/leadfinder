@@ -12,7 +12,7 @@ type Filter = "all" | "leads" | "none" | "weak" | "good";
 const ANALYZE_CHUNK = 5;
 
 export default function Home() {
-  const [keys, setKeys] = useState<ApiKeys>({ googleKey: "", anthropicKey: "" });
+  const [keys, setKeys] = useState<ApiKeys>({ anthropicKey: "" });
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const [location, setLocation] = useState("");
@@ -57,11 +57,6 @@ export default function Home() {
     e.preventDefault();
     setSearchError(null);
 
-    if (!keys.googleKey) {
-      setSettingsOpen(true);
-      setSearchError("Add your Google Maps API key in Settings first.");
-      return;
-    }
     if (!location.trim()) {
       setSearchError("Enter a location to search.");
       return;
@@ -77,7 +72,6 @@ export default function Home() {
           location,
           radiusMiles,
           keyword,
-          googleKey: keys.googleKey,
         }),
       });
       const data = await res.json();
@@ -170,7 +164,7 @@ export default function Home() {
         <div>
           <h1 className="text-2xl font-bold text-slate-900">LeadFinder</h1>
           <p className="text-sm text-slate-500">
-            Scan Google Maps for businesses with no website (or a weak one) — get AI pitches ready to send.
+            Scan for local businesses with no website (or a weak one) — get AI pitches ready to send.
           </p>
         </div>
         <button

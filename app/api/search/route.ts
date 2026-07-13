@@ -5,170 +5,198 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 
 const MILES_TO_METERS = 1609.34;
-const MAX_RESULTS = 60; // 3 pages of Nearby Search
+const MAX_RADIUS_METERS = 50000; // cap like Google's old limit, keeps Overpass queries fast
+const MAX_RESULTS = 60;
+const OVERPASS_FETCH_CAP = 180; // raw elements fetched before keyword filtering/slicing
 
-interface GeocodeResult {
-  results: { geometry: { location: { lat: number; lng: number } } }[];
-  status: string;
-  error_message?: string;
+const USER_AGENT = "LeadFinderApp/1.0 (https://github.com/FalconIN/leadfinder)";
+
+// Amenity values worth treating as "businesses" (OSM has tons of amenity=* that
+// aren't businesses, e.g. bench, waste_basket — this keeps results relevant).
+const BUSINESS_AMENITIES = [
+  "restaurant", "cafe", "bar", "pub", "fast_food", "bank", "pharmacy",
+  "dentist", "doctors", "clinic", "veterinary", "car_repair", "car_wash",
+  "hairdresser", "beauty_salon", "laundry", "dry_cleaning", "driving_school",
+  "gym", "cinema", "nightclub", "childcare", "kindergarten", "fuel",
+  "post_office", "travel_agency", "money_lender", "bureau_de_change",
+  "conference_centre", "events_venue",
+];
+
+interface OverpassElement {
+  id: number;
+  lat?: number;
+  lon?: number;
+  center?: { lat: number; lon: number };
+  tags?: Record<string, string>;
 }
 
-interface PlacesNearbyResult {
-  results: {
-    place_id: string;
-    name: string;
-    vicinity?: string;
-    geometry: { location: { lat: number; lng: number } };
-    rating?: number;
-    user_ratings_total?: number;
-    types?: string[];
-    business_status?: string;
-  }[];
-  next_page_token?: string;
-  status: string;
-  error_message?: string;
+interface OverpassResponse {
+  elements: OverpassElement[];
 }
 
-interface PlaceDetailsResult {
-  result?: {
-    formatted_phone_number?: string;
-    formatted_address?: string;
-    website?: string;
-  };
-  status: string;
-  error_message?: string;
-}
-
-async function geocode(location: string, key: string) {
-  const url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(
+async function geocode(location: string): Promise<{ lat: number; lon: number }> {
+  const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(
     location
-  )}&key=${key}`;
-  const res = await fetch(url);
-  const data: GeocodeResult = await res.json();
-  if (data.status !== "OK" || !data.results.length) {
-    throw new Error(
-      `Could not find location "${location}": ${data.status}${
-        data.error_message ? " - " + data.error_message : ""
-      }`
-    );
+  )}`;
+  const res = await fetch(url, {
+    headers: { "User-Agent": USER_AGENT, "Accept-Language": "en" },
+  });
+  if (!res.ok) throw new Error(`Geocoding failed (${res.status})`);
+  const data = await res.json();
+  if (!Array.isArray(data) || !data.length) {
+    throw new Error(`Could not find location "${location}". Try a more specific address or a city + state/country.`);
   }
-  return data.results[0].geometry.location;
+  return { lat: parseFloat(data[0].lat), lon: parseFloat(data[0].lon) };
 }
 
-async function nearbySearch(
-  lat: number,
-  lng: number,
-  radiusMeters: number,
-  keyword: string,
-  key: string
-) {
-  const all: PlacesNearbyResult["results"] = [];
-  let pageToken: string | undefined;
-  let guard = 0;
+function buildOverpassQuery(lat: number, lon: number, radiusMeters: number) {
+  const r = Math.round(radiusMeters);
+  const amenityRegex = BUSINESS_AMENITIES.join("|");
+  return `
+[out:json][timeout:25];
+(
+  nwr(around:${r},${lat},${lon})["shop"]["name"];
+  nwr(around:${r},${lat},${lon})["amenity"~"^(${amenityRegex})$"]["name"];
+  nwr(around:${r},${lat},${lon})["office"]["name"];
+  nwr(around:${r},${lat},${lon})["craft"]["name"];
+  nwr(around:${r},${lat},${lon})["healthcare"]["name"];
+);
+out center ${OVERPASS_FETCH_CAP};
+`.trim();
+}
 
-  do {
-    const url = new URL(
-      "https://maps.googleapis.com/maps/api/place/nearbysearch/json"
-    );
-    url.searchParams.set("location", `${lat},${lng}`);
-    url.searchParams.set("radius", String(Math.min(radiusMeters, 50000)));
-    if (keyword) url.searchParams.set("keyword", keyword);
-    url.searchParams.set("key", key);
-    if (pageToken) url.searchParams.set("pagetoken", pageToken);
+async function overpassSearch(lat: number, lon: number, radiusMeters: number) {
+  const query = buildOverpassQuery(lat, lon, radiusMeters);
+  const res = await fetch("https://overpass-api.de/api/interpreter", {
+    method: "POST",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      "User-Agent": USER_AGENT,
+    },
+    body: `data=${encodeURIComponent(query)}`,
+  });
 
-    const res = await fetch(url.toString());
-    const data: PlacesNearbyResult = await res.json();
-
-    if (data.status === "ZERO_RESULTS") break;
-    if (data.status !== "OK") {
+  if (!res.ok) {
+    if (res.status === 429 || res.status === 504) {
       throw new Error(
-        `Google Places error: ${data.status}${
-          data.error_message ? " - " + data.error_message : ""
-        }`
+        "OpenStreetMap's free search server is busy right now — wait a minute and try again (or try a smaller radius)."
       );
     }
+    throw new Error(`OpenStreetMap search failed (${res.status})`);
+  }
 
-    all.push(...data.results);
-    pageToken = data.next_page_token;
-    guard++;
-
-    // next_page_token needs a short delay before it becomes valid
-    if (pageToken && all.length < MAX_RESULTS) {
-      await new Promise((r) => setTimeout(r, 2200));
-    }
-  } while (pageToken && all.length < MAX_RESULTS && guard < 3);
-
-  return all.slice(0, MAX_RESULTS);
+  const data: OverpassResponse = await res.json();
+  return data.elements || [];
 }
 
-async function placeDetails(placeId: string, key: string) {
-  const url = new URL("https://maps.googleapis.com/maps/api/place/details/json");
-  url.searchParams.set("place_id", placeId);
-  url.searchParams.set(
-    "fields",
-    "formatted_phone_number,formatted_address,website"
-  );
-  url.searchParams.set("key", key);
-  const res = await fetch(url.toString());
-  const data: PlaceDetailsResult = await res.json();
-  return data.result ?? {};
+function titleCase(s: string) {
+  return s.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function normalizeWebsite(raw?: string) {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `https://${trimmed}`;
+}
+
+function buildAddress(tags: Record<string, string>, lat: number, lon: number) {
+  const parts = [
+    [tags["addr:housenumber"], tags["addr:street"]].filter(Boolean).join(" "),
+    tags["addr:city"],
+    tags["addr:state"],
+    tags["addr:postcode"],
+  ].filter(Boolean);
+  if (parts.length) return parts.join(", ");
+  return `Near ${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+}
+
+function elementToBusiness(el: OverpassElement): Business | null {
+  const tags = el.tags || {};
+  const name = tags.name;
+  if (!name) return null;
+
+  const lat = el.lat ?? el.center?.lat;
+  const lon = el.lon ?? el.center?.lon;
+  if (lat == null || lon == null) return null;
+
+  const category =
+    tags.craft || tags.shop || tags.office || tags.healthcare || tags.amenity || "business";
+
+  return {
+    placeId: `osm-${el.id}`,
+    name,
+    address: buildAddress(tags, lat, lon),
+    phone: tags.phone || tags["contact:phone"] || null,
+    category: titleCase(category),
+    rating: null,
+    ratingCount: null,
+    website: normalizeWebsite(tags.website || tags["contact:website"]),
+    lat,
+    lng: lon,
+  };
+}
+
+function matchesKeyword(business: Business, tags: Record<string, string>, keyword: string) {
+  if (!keyword.trim()) return true;
+  const kw = keyword.trim().toLowerCase();
+  const haystack = [
+    business.name,
+    business.category,
+    tags.shop,
+    tags.amenity,
+    tags.office,
+    tags.craft,
+    tags.healthcare,
+    tags.cuisine,
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+  return haystack.includes(kw);
 }
 
 export async function POST(req: NextRequest) {
   try {
     const body: SearchRequestBody = await req.json();
-    const { location, radiusMiles, keyword, googleKey } = body;
+    const { location, radiusMiles, keyword } = body;
 
-    if (!googleKey) {
-      return NextResponse.json(
-        { error: "Missing Google Maps API key. Add it in Settings." },
-        { status: 400 }
-      );
-    }
     if (!location) {
       return NextResponse.json({ error: "Missing location." }, { status: 400 });
     }
 
-    const { lat, lng } = await geocode(location, googleKey);
-    const radiusMeters = (radiusMiles || 5) * MILES_TO_METERS;
+    const { lat, lon } = await geocode(location);
+    const radiusMeters = Math.min((radiusMiles || 5) * MILES_TO_METERS, MAX_RADIUS_METERS);
 
-    const rawResults = await nearbySearch(
-      lat,
-      lng,
-      radiusMeters,
-      keyword,
-      googleKey
-    );
+    const elements = await overpassSearch(lat, lon, radiusMeters);
 
-    // Fetch details (phone/website/full address) in parallel batches
+    const seen = new Set<string>();
     const businesses: Business[] = [];
-    const BATCH = 10;
-    for (let i = 0; i < rawResults.length; i += BATCH) {
-      const batch = rawResults.slice(i, i + BATCH);
-      const details = await Promise.all(
-        batch.map((r) => placeDetails(r.place_id, googleKey).catch(() => ({})))
-      );
-      batch.forEach((r, idx) => {
-        const d = details[idx] as PlaceDetailsResult["result"];
-        businesses.push({
-          placeId: r.place_id,
-          name: r.name,
-          address: d?.formatted_address || r.vicinity || "",
-          phone: d?.formatted_phone_number || null,
-          category: (r.types || [])
-            .filter((t) => !["point_of_interest", "establishment"].includes(t))
-            .slice(0, 2)
-            .join(", ") || (r.types || [])[0] || "business",
-          rating: r.rating ?? null,
-          ratingCount: r.user_ratings_total ?? null,
-          website: d?.website || null,
-          lat: r.geometry.location.lat,
-          lng: r.geometry.location.lng,
-        });
+
+    for (const el of elements) {
+      const business = elementToBusiness(el);
+      if (!business) continue;
+      if (!matchesKeyword(business, el.tags || {}, keyword || "")) continue;
+
+      const dedupeKey = `${business.name.toLowerCase()}|${business.address.toLowerCase()}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+
+      businesses.push(business);
+      if (businesses.length >= MAX_RESULTS) break;
+    }
+
+    if (!businesses.length) {
+      return NextResponse.json({
+        businesses: [],
+        center: { lat, lng: lon },
+        note:
+          "No businesses found. OpenStreetMap coverage varies by area — try a larger radius, a broader business type, or a nearby city center.",
       });
     }
 
-    return NextResponse.json({ businesses, center: { lat, lng } });
+    return NextResponse.json({ businesses, center: { lat, lng: lon } });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Unknown error";
     return NextResponse.json({ error: message }, { status: 500 });

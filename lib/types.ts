@@ -12,7 +12,6 @@ export interface Business {
   lat: number;
   lng: number;
 
-  // filled in by /api/analyze
   websiteStatus?: WebsiteStatus;
   summary?: string;
   pitch?: string;
@@ -24,7 +23,6 @@ export interface SearchRequestBody {
   location: string;
   radiusMiles: number;
   keyword: string;
-  googleKey: string;
 }
 
 export interface AnalyzeRequestBody {

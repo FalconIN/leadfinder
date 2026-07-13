@@ -27,10 +27,9 @@
 ## After deploying
 
 Open the live site, click the **Settings** (gear icon) button in the top right, and paste in:
-- Your **Google Maps API key** (needs Places API + Geocoding API enabled)
 - Your **Anthropic API key**
 
-Both are saved only in your browser — no server-side setup or environment variables needed.
+It's saved only in your browser — no server-side setup or environment variables needed.
 
 ## Notes
 
