@@ -15,8 +15,6 @@ export default function Home() {
   const [keys, setKeys] = useState<ApiKeys>({ anthropicKey: "" });
   const [settingsOpen, setSettingsOpen] = useState(false);
 
-  const [location, setLocation] = useState("");
-  const [radiusMiles, setRadiusMiles] = useState(5);
   const [keyword, setKeyword] = useState("");
 
   const [businesses, setBusinesses] = useState<Business[]>([]);
@@ -57,22 +55,13 @@ export default function Home() {
     e.preventDefault();
     setSearchError(null);
 
-    if (!location.trim()) {
-      setSearchError("Enter a location to search.");
-      return;
-    }
-
     setSearching(true);
     setBusinesses([]);
     try {
       const res = await fetch("/api/search", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          location,
-          radiusMiles,
-          keyword,
-        }),
+        body: JSON.stringify({ keyword }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Search failed");
@@ -153,7 +142,7 @@ export default function Home() {
 
   function handleExport() {
     const csv = businessesToCsv(filteredBusinesses);
-    downloadCsv(`leadfinder-${location || "results"}.csv`, csv);
+    downloadCsv(`leadfinder-auckland-${keyword.trim() || "all"}.csv`, csv);
   }
 
   const unanalyzedCount = businesses.filter((b) => !b.analyzed).length;
@@ -164,7 +153,7 @@ export default function Home() {
         <div>
           <h1 className="text-2xl font-bold text-slate-900">LeadFinder — Auckland</h1>
           <p className="text-sm text-slate-500">
-            Scan Auckland, NZ for local businesses with no website (or a weak one) — get AI pitches ready to send.
+            Scans all of Auckland, NZ for local businesses with no website (or a weak one) — get AI pitches ready to send.
           </p>
         </div>
         <button
@@ -177,37 +166,14 @@ export default function Home() {
 
       <form
         onSubmit={handleSearch}
-        className="mb-6 grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-[2fr_1fr_1fr_auto]"
+        className="mb-6 grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-[1fr_auto]"
       >
-        <div>
-          <label className="block text-xs font-medium text-slate-500">Auckland suburb / area</label>
-          <input
-            value={location}
-            onChange={(e) => setLocation(e.target.value)}
-            placeholder="e.g. Ponsonby, CBD, Manukau, Albany"
-            className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-slate-500 focus:outline-none"
-          />
-        </div>
-        <div>
-          <label className="block text-xs font-medium text-slate-500">Radius</label>
-          <select
-            value={radiusMiles}
-            onChange={(e) => setRadiusMiles(Number(e.target.value))}
-            className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-slate-500 focus:outline-none"
-          >
-            {[1, 2, 5, 10, 15, 25, 30].map((m) => (
-              <option key={m} value={m}>
-                {m} mi
-              </option>
-            ))}
-          </select>
-        </div>
         <div>
           <label className="block text-xs font-medium text-slate-500">Business type</label>
           <input
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
-            placeholder="e.g. plumbers, dentists"
+            placeholder="e.g. plumbers, dentists, cafes — leave blank to scan everything"
             className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-slate-500 focus:outline-none"
           />
         </div>
@@ -215,9 +181,9 @@ export default function Home() {
           <button
             type="submit"
             disabled={searching}
-            className="w-full rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50"
+            className="w-full rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50 sm:w-auto"
           >
-            {searching ? "Searching…" : "Search"}
+            {searching ? "Searching…" : "Search Auckland"}
           </button>
         </div>
       </form>
@@ -281,7 +247,7 @@ export default function Home() {
 
       {!businesses.length && !searching && (
         <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-400">
-          Search an Auckland suburb above to find local businesses and see which ones need a website.
+          Enter a business type above (or leave it blank) and search all of Auckland to find businesses that need a website.
         </div>
       )}
 

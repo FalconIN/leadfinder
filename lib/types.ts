@@ -20,8 +20,6 @@ export interface Business {
 }
 
 export interface SearchRequestBody {
-  location: string;
-  radiusMiles: number;
   keyword: string;
 }
 

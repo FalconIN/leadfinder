@@ -4,8 +4,8 @@ Find Auckland, NZ businesses with no website (or a weak one), and get AI-written
 
 ## What it does
 
-1. Search an Auckland suburb/area + radius + business type (e.g. "plumbers within 5mi of Manukau")
-2. Pulls matching businesses from OpenStreetMap (free, no API key needed), including whether they have a website — results are locked to the Auckland region
+1. Type a business type/genre (e.g. "plumbers", "dentists", "cafes") or leave it blank to scan everything
+2. Search runs across the whole Auckland region against OpenStreetMap (free, no API key needed) — no location picker, it's always Auckland
 3. For businesses with no site: AI writes a summary of what they do + a pitch angle
 4. For businesses with a weak/outdated site: AI flags it and writes an upgrade pitch
 5. Filter to your best leads and export to CSV
