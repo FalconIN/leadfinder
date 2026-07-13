@@ -162,9 +162,9 @@ export default function Home() {
     <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">
       <header className="mb-6 flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">LeadFinder</h1>
+          <h1 className="text-2xl font-bold text-slate-900">LeadFinder — Auckland</h1>
           <p className="text-sm text-slate-500">
-            Scan for local businesses with no website (or a weak one) — get AI pitches ready to send.
+            Scan Auckland, NZ for local businesses with no website (or a weak one) — get AI pitches ready to send.
           </p>
         </div>
         <button
@@ -180,11 +180,11 @@ export default function Home() {
         className="mb-6 grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-[2fr_1fr_1fr_auto]"
       >
         <div>
-          <label className="block text-xs font-medium text-slate-500">Location</label>
+          <label className="block text-xs font-medium text-slate-500">Auckland suburb / area</label>
           <input
             value={location}
             onChange={(e) => setLocation(e.target.value)}
-            placeholder="e.g. Austin, TX or a zip code"
+            placeholder="e.g. Ponsonby, CBD, Manukau, Albany"
             className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-slate-500 focus:outline-none"
           />
         </div>
@@ -281,7 +281,7 @@ export default function Home() {
 
       {!businesses.length && !searching && (
         <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-400">
-          Search a location above to find local businesses and see which ones need a website.
+          Search an Auckland suburb above to find local businesses and see which ones need a website.
         </div>
       )}
 

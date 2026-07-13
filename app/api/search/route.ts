@@ -34,17 +34,35 @@ interface OverpassResponse {
   elements: OverpassElement[];
 }
 
+// Bounding box for the greater Auckland Council region (NZ), used to keep
+// geocoding results locked to Auckland even if a suburb name is ambiguous
+// or matches a place elsewhere in the world.
+// left(min_lon), top(max_lat), right(max_lon), bottom(min_lat)
+const AUCKLAND_VIEWBOX = "174.4,-36.3,175.3,-37.3";
+
 async function geocode(location: string): Promise<{ lat: number; lon: number }> {
-  const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(
-    location
-  )}`;
+  // Always resolve within Auckland, NZ — appending it keeps short suburb
+  // names (e.g. "Ponsonby", "CBD") from resolving to same-named places
+  // elsewhere, and bounded=1 + the viewbox hard-restricts results to the
+  // Auckland region even if the query text is loose.
+  const query = /auckland/i.test(location)
+    ? location
+    : `${location}, Auckland, New Zealand`;
+
+  const url =
+    `https://nominatim.openstreetmap.org/search?format=json&limit=1` +
+    `&q=${encodeURIComponent(query)}` +
+    `&viewbox=${AUCKLAND_VIEWBOX}&bounded=1&countrycodes=nz`;
+
   const res = await fetch(url, {
     headers: { "User-Agent": USER_AGENT, "Accept-Language": "en" },
   });
   if (!res.ok) throw new Error(`Geocoding failed (${res.status})`);
   const data = await res.json();
   if (!Array.isArray(data) || !data.length) {
-    throw new Error(`Could not find location "${location}". Try a more specific address or a city + state/country.`);
+    throw new Error(
+      `Could not find "${location}" within Auckland. Try a suburb name (e.g. "Ponsonby", "Manukau", "CBD") or a street address.`
+    );
   }
   return { lat: parseFloat(data[0].lat), lon: parseFloat(data[0].lon) };
 }

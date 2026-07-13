@@ -1,16 +1,16 @@
-# LeadFinder
+# LeadFinder — Auckland
 
-Find local businesses with no website (or a weak one), and get AI-written "what they do" summaries + sales pitches — built for selling websites to local businesses.
+Find Auckland, NZ businesses with no website (or a weak one), and get AI-written "what they do" summaries + sales pitches — built for selling websites to local businesses.
 
 ## What it does
 
-1. Search a location + radius + business type (e.g. "plumbers within 10mi of Austin, TX")
-2. Pulls matching businesses from OpenStreetMap (free, no API key needed), including whether they have a website
+1. Search an Auckland suburb/area + radius + business type (e.g. "plumbers within 5mi of Manukau")
+2. Pulls matching businesses from OpenStreetMap (free, no API key needed), including whether they have a website — results are locked to the Auckland region
 3. For businesses with no site: AI writes a summary of what they do + a pitch angle
 4. For businesses with a weak/outdated site: AI flags it and writes an upgrade pitch
 5. Filter to your best leads and export to CSV
 
-Note: business data comes from OpenStreetMap, which is community-maintained. Coverage is generally good in cities/suburbs but can be patchier in small towns — fewer listings, more missing websites/phone numbers than a paid provider like Google Places would give you.
+Note: business data comes from OpenStreetMap, which is community-maintained. Coverage is generally good in central/urban Auckland suburbs but can be patchier further out — fewer listings, more missing websites/phone numbers than a paid provider like Google Places would give you.
 
 ## Setup (local)
 
