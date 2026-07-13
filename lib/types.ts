@@ -1,29 +1,26 @@
-export type WebsiteStatus = "none" | "weak" | "good" | "unknown";
-
-export interface Business {
-  placeId: string;
+export interface BusinessCandidate {
+  osmId: string;
   name: string;
   address: string;
   phone: string | null;
   category: string;
-  rating: number | null;
-  ratingCount: number | null;
   website: string | null;
   lat: number;
   lng: number;
-
-  websiteStatus?: WebsiteStatus;
-  summary?: string;
-  pitch?: string;
-  analyzed?: boolean;
-  analyzeError?: string;
 }
 
-export interface SearchRequestBody {
-  keyword: string;
+export interface LookupRequestBody {
+  name: string;
 }
 
-export interface AnalyzeRequestBody {
-  businesses: Business[];
+export interface BriefRequestBody {
+  business: {
+    name: string;
+    category: string;
+    address: string;
+    phone: string | null;
+    website: string | null;
+  };
+  reviewsText: string;
   anthropicKey: string;
 }

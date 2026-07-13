@@ -1,16 +1,13 @@
 # LeadFinder — Auckland
 
-Find Auckland, NZ businesses with no website (or a weak one), and get AI-written "what they do" summaries + sales pitches — built for selling websites to local businesses.
+Type in an Auckland, NZ business name, paste a few of its customer reviews, and get an AI-written website brief you can hand straight to Cursor or Claude Code to build the actual site.
 
 ## What it does
 
-1. Type a business type/genre (e.g. "plumbers", "dentists", "cafes") or leave it blank to scan everything
-2. Search runs across the whole Auckland region against OpenStreetMap (free, no API key needed) — no location picker, it's always Auckland
-3. For businesses with no site: AI writes a summary of what they do + a pitch angle
-4. For businesses with a weak/outdated site: AI flags it and writes an upgrade pitch
-5. Filter to your best leads and export to CSV
-
-Note: business data comes from OpenStreetMap, which is community-maintained. Coverage is generally good in central/urban Auckland suburbs but can be patchier further out — fewer listings, more missing websites/phone numbers than a paid provider like Google Places would give you.
+1. Type a business name — it's looked up against OpenStreetMap (free, no API key), scoped to Auckland. Pick the right match, or enter details manually if it's not found.
+2. Paste in a handful of reviews you've copied from Google Maps, Yelp, or Facebook (no automated scraping — Google/Yelp review APIs require paid billing, so this stays free by having you paste them).
+3. Click **Generate website brief**. The AI reads the business info + your pasted reviews (+ the existing site, if there is one) and writes a structured brief: what they do, what customers love, testimonial-ready quotes, suggested site structure, tone — plus a ready-to-paste prompt for Cursor/Claude Code at the end.
+4. Click **Copy brief** and hand it to your coding tool of choice.
 
 ## Setup (local)
 
@@ -19,9 +16,9 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000, click Settings, and add your **Anthropic API key** (from console.anthropic.com) — that's the only key needed. Business search itself requires no key or billing.
+Open http://localhost:3000, click Settings, and add your **Anthropic API key** (from console.anthropic.com) — that's the only key needed. Business lookup itself requires no key or billing.
 
-The key is stored only in your browser (localStorage) and sent directly from your browser to this app's own `/api/analyze` route, which calls Anthropic on your behalf. Nothing is stored server-side.
+The key is stored only in your browser (localStorage) and sent directly from your browser to this app's own `/api/brief` route, which calls Anthropic on your behalf. Nothing is stored server-side.
 
 ## Deploy to Vercel
 

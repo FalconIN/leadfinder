@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "LeadFinder — Auckland Business Website Scanner",
+  title: "LeadFinder — Auckland Website Brief Generator",
   description:
-    "Find Auckland, NZ businesses with no website (or a weak one) and get AI-written pitches to sell them a new site.",
+    "Look up an Auckland business, paste in a few reviews, and get an AI-written website brief ready to hand to Cursor or Claude Code.",
 };
 
 export default function RootLayout({

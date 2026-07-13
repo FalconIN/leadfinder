@@ -1,137 +1,137 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import type { Business } from "@/lib/types";
+import { useEffect, useState } from "react";
+import type { BusinessCandidate } from "@/lib/types";
 import { loadKeys, saveKeys, type ApiKeys } from "@/lib/storage";
-import { businessesToCsv, downloadCsv } from "@/lib/csv";
 import SettingsModal from "@/app/components/SettingsModal";
-import ResultsTable from "@/app/components/ResultsTable";
 
-type Filter = "all" | "leads" | "none" | "weak" | "good";
+type Stage = "search" | "details";
 
-const ANALYZE_CHUNK = 5;
+interface EditableBusiness {
+  name: string;
+  category: string;
+  address: string;
+  phone: string;
+  website: string;
+}
+
+const EMPTY_BUSINESS: EditableBusiness = {
+  name: "",
+  category: "",
+  address: "",
+  phone: "",
+  website: "",
+};
 
 export default function Home() {
   const [keys, setKeys] = useState<ApiKeys>({ anthropicKey: "" });
   const [settingsOpen, setSettingsOpen] = useState(false);
 
-  const [keyword, setKeyword] = useState("");
+  const [stage, setStage] = useState<Stage>("search");
 
-  const [businesses, setBusinesses] = useState<Business[]>([]);
+  const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
+  const [candidates, setCandidates] = useState<BusinessCandidate[] | null>(null);
 
-  const [analyzing, setAnalyzing] = useState(false);
-  const [analyzeProgress, setAnalyzeProgress] = useState(0);
-  const [analyzeError, setAnalyzeError] = useState<string | null>(null);
+  const [business, setBusiness] = useState<EditableBusiness>(EMPTY_BUSINESS);
+  const [reviewsText, setReviewsText] = useState("");
 
-  const [filter, setFilter] = useState<Filter>("all");
+  const [generating, setGenerating] = useState(false);
+  const [genError, setGenError] = useState<string | null>(null);
+  const [brief, setBrief] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     setKeys(loadKeys());
   }, []);
 
-  const filteredBusinesses = useMemo(() => {
-    const sorted = [...businesses].sort((a, b) => {
-      const rank = (s?: string) => (s === "none" ? 0 : s === "weak" ? 1 : s === "good" ? 3 : 2);
-      return rank(a.websiteStatus) - rank(b.websiteStatus);
-    });
-    if (filter === "all") return sorted;
-    if (filter === "leads")
-      return sorted.filter((b) => b.websiteStatus === "none" || b.websiteStatus === "weak");
-    return sorted.filter((b) => (b.websiteStatus || "unknown") === filter);
-  }, [businesses, filter]);
-
-  const counts = useMemo(() => {
-    const c = { none: 0, weak: 0, good: 0, unknown: 0 };
-    businesses.forEach((b) => {
-      const s = (b.websiteStatus || "unknown") as keyof typeof c;
-      c[s]++;
-    });
-    return c;
-  }, [businesses]);
-
-  async function handleSearch(e: React.FormEvent) {
+  async function handleFind(e: React.FormEvent) {
     e.preventDefault();
     setSearchError(null);
-
+    setCandidates(null);
+    if (!query.trim()) {
+      setSearchError("Enter a business name.");
+      return;
+    }
     setSearching(true);
-    setBusinesses([]);
     try {
-      const res = await fetch("/api/search", {
+      const res = await fetch("/api/lookup", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ keyword }),
+        body: JSON.stringify({ name: query }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Search failed");
-      setBusinesses(data.businesses);
+      if (!res.ok) throw new Error(data.error || "Lookup failed");
+      setCandidates(data.candidates);
+      if (!data.candidates.length) {
+        setSearchError(
+          "No exact match found in OpenStreetMap. You can enter the details manually below."
+        );
+      }
     } catch (err: unknown) {
-      setSearchError(err instanceof Error ? err.message : "Search failed");
+      setSearchError(err instanceof Error ? err.message : "Lookup failed");
     } finally {
       setSearching(false);
     }
   }
 
-  async function handleAnalyzeAll() {
-    setAnalyzeError(null);
+  function pickCandidate(c: BusinessCandidate) {
+    setBusiness({
+      name: c.name,
+      category: c.category,
+      address: c.address,
+      phone: c.phone || "",
+      website: c.website || "",
+    });
+    setBrief(null);
+    setStage("details");
+  }
+
+  function enterManually() {
+    setBusiness({ ...EMPTY_BUSINESS, name: query });
+    setBrief(null);
+    setStage("details");
+  }
+
+  async function handleGenerate() {
+    setGenError(null);
     if (!keys.anthropicKey) {
       setSettingsOpen(true);
-      setAnalyzeError("Add your Anthropic API key in Settings first.");
+      setGenError("Add your Anthropic API key in Settings first.");
+      return;
+    }
+    if (!business.name.trim()) {
+      setGenError("Business name is required.");
       return;
     }
 
-    const toAnalyze = businesses.filter((b) => !b.analyzed);
-    if (!toAnalyze.length) return;
-
-    setAnalyzing(true);
-    setAnalyzeProgress(0);
-
-    for (let i = 0; i < toAnalyze.length; i += ANALYZE_CHUNK) {
-      const chunk = toAnalyze.slice(i, i + ANALYZE_CHUNK);
-      try {
-        const res = await fetch("/api/analyze", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ businesses: chunk, anthropicKey: keys.anthropicKey }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Analyze failed");
-
-        const byId = new Map(
-          (data.results as { placeId: string; websiteStatus: string; summary: string; pitch: string }[]).map(
-            (r) => [r.placeId, r]
-          )
-        );
-
-        setBusinesses((prev) =>
-          prev.map((b) => {
-            const r = byId.get(b.placeId);
-            if (!r) return b;
-            return {
-              ...b,
-              websiteStatus: r.websiteStatus as Business["websiteStatus"],
-              summary: r.summary,
-              pitch: r.pitch,
-              analyzed: true,
-            };
-          })
-        );
-      } catch (err: unknown) {
-        setAnalyzeError(err instanceof Error ? err.message : "Analyze failed");
-        // mark this chunk as errored so it's not retried in a loop
-        setBusinesses((prev) =>
-          prev.map((b) =>
-            chunk.some((c) => c.placeId === b.placeId)
-              ? { ...b, analyzed: true, analyzeError: "Analysis failed" }
-              : b
-          )
-        );
-      }
-      setAnalyzeProgress(Math.min(i + ANALYZE_CHUNK, toAnalyze.length));
+    setGenerating(true);
+    setBrief(null);
+    try {
+      const res = await fetch("/api/brief", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          business: {
+            name: business.name,
+            category: business.category || "business",
+            address: business.address,
+            phone: business.phone || null,
+            website: business.website || null,
+          },
+          reviewsText,
+          anthropicKey: keys.anthropicKey,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Brief generation failed");
+      setBrief(data.brief);
+    } catch (err: unknown) {
+      setGenError(err instanceof Error ? err.message : "Brief generation failed");
+    } finally {
+      setGenerating(false);
     }
-
-    setAnalyzing(false);
   }
 
   function handleSaveKeys(newKeys: ApiKeys) {
@@ -140,20 +140,20 @@ export default function Home() {
     setSettingsOpen(false);
   }
 
-  function handleExport() {
-    const csv = businessesToCsv(filteredBusinesses);
-    downloadCsv(`leadfinder-auckland-${keyword.trim() || "all"}.csv`, csv);
+  async function handleCopy() {
+    if (!brief) return;
+    await navigator.clipboard.writeText(brief);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
   }
 
-  const unanalyzedCount = businesses.filter((b) => !b.analyzed).length;
-
   return (
-    <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">
+    <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-8">
       <header className="mb-6 flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">LeadFinder — Auckland</h1>
           <p className="text-sm text-slate-500">
-            Scans all of Auckland, NZ for local businesses with no website (or a weak one) — get AI pitches ready to send.
+            Type a business name, paste in a few reviews, and get a ready-to-use website brief for Cursor / Claude Code.
           </p>
         </div>
         <button
@@ -165,89 +165,164 @@ export default function Home() {
       </header>
 
       <form
-        onSubmit={handleSearch}
-        className="mb-6 grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-[1fr_auto]"
+        onSubmit={handleFind}
+        className="mb-4 flex gap-2 rounded-xl border border-slate-200 bg-white p-4"
       >
-        <div>
-          <label className="block text-xs font-medium text-slate-500">Business type</label>
-          <input
-            value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
-            placeholder="e.g. plumbers, dentists, cafes — leave blank to scan everything"
-            className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-slate-500 focus:outline-none"
-          />
-        </div>
-        <div className="flex items-end">
-          <button
-            type="submit"
-            disabled={searching}
-            className="w-full rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50 sm:w-auto"
-          >
-            {searching ? "Searching…" : "Search Auckland"}
-          </button>
-        </div>
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="e.g. Best Cafe Ponsonby"
+          className="flex-1 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-slate-500 focus:outline-none"
+        />
+        <button
+          type="submit"
+          disabled={searching}
+          className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50"
+        >
+          {searching ? "Searching…" : "Find business"}
+        </button>
       </form>
 
       {searchError && (
-        <div className="mb-4 rounded-md bg-red-50 px-4 py-2 text-sm text-red-700">{searchError}</div>
-      )}
-      {analyzeError && (
-        <div className="mb-4 rounded-md bg-red-50 px-4 py-2 text-sm text-red-700">{analyzeError}</div>
+        <div className="mb-4 rounded-md bg-amber-50 px-4 py-2 text-sm text-amber-700">
+          {searchError}
+        </div>
       )}
 
-      {businesses.length > 0 && (
-        <>
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap gap-2 text-sm">
-              {([
-                ["all", `All (${businesses.length})`],
-                ["leads", `Best leads (${counts.none + counts.weak})`],
-                ["none", `No website (${counts.none})`],
-                ["weak", `Weak site (${counts.weak})`],
-                ["good", `Good site (${counts.good})`],
-              ] as [Filter, string][]).map(([key, label]) => (
-                <button
-                  key={key}
-                  onClick={() => setFilter(key)}
-                  className={`rounded-full px-3 py-1 font-medium ${
-                    filter === key
-                      ? "bg-slate-900 text-white"
-                      : "bg-white text-slate-600 border border-slate-300 hover:bg-slate-50"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+      {candidates && candidates.length > 0 && stage === "search" && (
+        <div className="mb-6 space-y-2">
+          {candidates.map((c) => (
+            <button
+              key={c.osmId}
+              onClick={() => pickCandidate(c)}
+              className="block w-full rounded-lg border border-slate-200 bg-white p-3 text-left hover:border-slate-400 hover:bg-slate-50"
+            >
+              <div className="font-medium text-slate-900">{c.name}</div>
+              <div className="text-xs text-slate-500">{c.category} · {c.address}</div>
+              <div className="text-xs text-slate-400">
+                {c.website ? c.website : "No website found"}
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
 
-            <div className="flex gap-2">
-              {unanalyzedCount > 0 && (
-                <button
-                  onClick={handleAnalyzeAll}
-                  disabled={analyzing}
-                  className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
-                >
-                  {analyzing
-                    ? `Analyzing… ${analyzeProgress}/${businesses.length}`
-                    : `✨ Analyze ${unanalyzedCount} with AI`}
-                </button>
-              )}
+      {stage === "search" && (
+        <button
+          onClick={enterManually}
+          className="mb-6 text-sm text-slate-500 underline hover:text-slate-700"
+        >
+          Can&apos;t find it? Enter details manually instead
+        </button>
+      )}
+
+      {stage === "details" && (
+        <div className="space-y-6">
+          <div className="rounded-xl border border-slate-200 bg-white p-4">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-slate-900">Business details</h2>
               <button
-                onClick={handleExport}
-                className="rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                onClick={() => {
+                  setStage("search");
+                  setBrief(null);
+                }}
+                className="text-xs text-slate-400 underline hover:text-slate-600"
               >
-                Export CSV
+                ← back to search
               </button>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="block text-xs font-medium text-slate-500">Name</label>
+                <input
+                  value={business.name}
+                  onChange={(e) => setBusiness({ ...business, name: e.target.value })}
+                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-slate-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-500">Category</label>
+                <input
+                  value={business.category}
+                  onChange={(e) => setBusiness({ ...business, category: e.target.value })}
+                  placeholder="e.g. cafe, plumber, dentist"
+                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-slate-500 focus:outline-none"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-slate-500">Address</label>
+                <input
+                  value={business.address}
+                  onChange={(e) => setBusiness({ ...business, address: e.target.value })}
+                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-slate-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-500">Phone</label>
+                <input
+                  value={business.phone}
+                  onChange={(e) => setBusiness({ ...business, phone: e.target.value })}
+                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-slate-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-500">
+                  Website (leave blank if none)
+                </label>
+                <input
+                  value={business.website}
+                  onChange={(e) => setBusiness({ ...business, website: e.target.value })}
+                  placeholder="https://..."
+                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-slate-500 focus:outline-none"
+                />
+              </div>
             </div>
           </div>
 
-          <ResultsTable businesses={filteredBusinesses} />
-        </>
-      )}
+          <div className="rounded-xl border border-slate-200 bg-white p-4">
+            <label className="block text-sm font-semibold text-slate-900">
+              Paste customer reviews
+            </label>
+            <p className="mt-1 text-xs text-slate-500">
+              Copy a handful of reviews from Google Maps, Yelp, or Facebook and paste them here — any format is fine, the AI will parse them out.
+            </p>
+            <textarea
+              value={reviewsText}
+              onChange={(e) => setReviewsText(e.target.value)}
+              rows={8}
+              placeholder={`"Amazing coffee and super friendly staff!" - Jane D.\n\n"Best haircut I've had in Auckland." - Mike T.\n\n...`}
+              className="mt-2 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-slate-500 focus:outline-none"
+            />
+          </div>
 
-      {!businesses.length && !searching && (
-        <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-400">
-          Enter a business type above (or leave it blank) and search all of Auckland to find businesses that need a website.
+          {genError && (
+            <div className="rounded-md bg-red-50 px-4 py-2 text-sm text-red-700">{genError}</div>
+          )}
+
+          <button
+            onClick={handleGenerate}
+            disabled={generating}
+            className="w-full rounded-md bg-indigo-600 px-4 py-3 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+          >
+            {generating ? "Generating brief…" : "✨ Generate website brief"}
+          </button>
+
+          {brief && (
+            <div className="rounded-xl border border-slate-200 bg-white p-4">
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-slate-900">Website brief</h2>
+                <button
+                  onClick={handleCopy}
+                  className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  {copied ? "Copied!" : "Copy brief"}
+                </button>
+              </div>
+              <pre className="max-h-[600px] overflow-auto whitespace-pre-wrap rounded-md bg-slate-50 p-3 text-xs leading-relaxed text-slate-800">
+                {brief}
+              </pre>
+            </div>
+          )}
         </div>
       )}
 
